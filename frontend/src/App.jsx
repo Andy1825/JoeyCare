@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import { logoutATIM } from "./services/atim";
 import LoginPage from "./features/auth/LoginPage";
 import RegisterPage from "./features/auth/RegisterPage";
 import AdminPage from "./features/auth/AdminPage";
@@ -71,6 +72,7 @@ export default function App() {
     setUser(null);
     setIsLoggedIn(false);
     sessionStorage.removeItem("user");
+    logoutATIM(); // Limpiar sesión ATIM también
     navigate("/");
   }
 

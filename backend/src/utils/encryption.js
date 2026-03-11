@@ -2,14 +2,17 @@ import crypto from 'crypto';
 import fs from 'fs';
 
 // Clave de encriptación (debe ser de 32 bytes para AES-256)
-// En producción, usar variable de entorno
-const ENCRYPTION_KEY = Buffer.from(process.env.ENCRYPTION_KEY || 'clave_de_32_caracteres_para_aes256', 'utf8').slice(0, 32); // Asegurar 32 bytes
+// Se resuelve de forma lazy para que dotenv ya haya cargado las variables
 const ALGORITHM = 'aes-256-cbc';
+
+function getKey() {
+  return Buffer.from(process.env.ENCRYPTION_KEY || 'clave_de_32_caracteres_para_aes256', 'utf8').slice(0, 32);
+}
 
 // Función para encriptar datos
 export function encrypt(text) {
   const iv = crypto.randomBytes(16); // Vector de inicialización
-  const cipher = crypto.createCipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+  const cipher = crypto.createCipheriv(ALGORITHM, getKey(), iv);
   let encrypted = cipher.update(text, 'utf8', 'hex');
   encrypted += cipher.final('hex');
   return iv.toString('hex') + ':' + encrypted; // Incluir IV para desencriptar
@@ -25,7 +28,7 @@ export function decrypt(encryptedText) {
     if (parts.length !== 2) throw new Error('Formato inválido');
     const iv = Buffer.from(parts[0], 'hex');
     const encrypted = parts[1];
-    const decipher = crypto.createDecipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+    const decipher = crypto.createDecipheriv(ALGORITHM, getKey(), iv);
     let decrypted = decipher.update(encrypted, 'hex', 'utf8');
     decrypted += decipher.final('utf8');
     return decrypted;
@@ -40,7 +43,7 @@ export function decrypt(encryptedText) {
 export function encryptFile(inputPath, outputPath) {
   return new Promise((resolve, reject) => {
     const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+    const cipher = crypto.createCipheriv(ALGORITHM, getKey(), iv);
     const input = fs.createReadStream(inputPath);
     const output = fs.createWriteStream(outputPath);
     // Escribir IV al inicio del archivo encriptado
@@ -59,7 +62,7 @@ export function decryptFile(inputPath, outputPath) {
       const encryptedBuffer = fs.readFileSync(inputPath);
       const iv = encryptedBuffer.slice(0, 16);
       const encryptedData = encryptedBuffer.slice(16);
-      const decipher = crypto.createDecipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+      const decipher = crypto.createDecipheriv(ALGORITHM, getKey(), iv);
       let decrypted = decipher.update(encryptedData);
       decrypted = Buffer.concat([decrypted, decipher.final()]);
       fs.writeFileSync(outputPath, decrypted);

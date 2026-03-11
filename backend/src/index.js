@@ -2,12 +2,13 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 
+// Cargar variables de entorno ANTES de importar rutas/módulos que las usen
+dotenv.config();
+
 import doctoresRoutes from "./routes/doctores.routes.js"; 
 import pacientesRoutes from "./routes/pacientes.routes.js";
 import ecografiasRoutes from "./routes/ecografias.routes.js";
 import testRoutes from "./routes/test.routes.js";
-
-dotenv.config();
 
 const app = express();
 

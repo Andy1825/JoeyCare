@@ -1,6 +1,7 @@
 // src/features/viewer/CargarEcografiaPage.jsx
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { uploadDicomEncrypted, pingATIM, isATIMAuthenticated, loginToATIM } from "../../services/atim";
 import "./CargarEcografia.css";
 
 const CargarEcografiaPage = () => {
@@ -14,6 +15,9 @@ const CargarEcografiaPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [user, setUser] = useState(null);
+  const [atimAvailable, setAtimAvailable] = useState(false);
+  const [syncToAtim, setSyncToAtim] = useState(true);
+  const [uploadStatus, setUploadStatus] = useState(""); // "joeycare" | "atim" | ""
   const listRef = useRef(null);
 
   // Tipos permitidos
@@ -30,6 +34,22 @@ const CargarEcografiaPage = () => {
         console.error("Error parsing user data:", error);
       }
     }
+  }, []);
+
+  // Verificar disponibilidad de ATIM y autenticarse
+  useEffect(() => {
+    (async () => {
+      try {
+        const isUp = await pingATIM();
+        setAtimAvailable(isUp);
+        if (isUp && !isATIMAuthenticated()) {
+          await loginToATIM();
+        }
+      } catch (err) {
+        console.warn("ATIM no disponible:", err.message);
+        setAtimAvailable(false);
+      }
+    })();
   }, []);
 
   // Cargar neonatos y verificar parámetro de paciente
@@ -110,6 +130,9 @@ const CargarEcografiaPage = () => {
 
     try {
       setIsSubmitting(true);
+
+      // ── 1. Subir a JoeyCare (backend local) ──
+      setUploadStatus("joeycare");
       const formData = new FormData();
       formData.append("imagen", file);
       formData.append("uploader_medico_id", user.id.toString());
@@ -133,7 +156,30 @@ const CargarEcografiaPage = () => {
         throw new Error(errorMessage);
       }
 
-      alert(`Ecografía subida correctamente para ${patient.nombre} ${patient.apellido}`);
+      // ── 2. Sincronizar a ATIM con cifrado AES-256 doble capa ──
+      let atimSynced = false;
+      if (syncToAtim && atimAvailable) {
+        try {
+          setUploadStatus("atim");
+          // El archivo se cifra con AES-256-CBC en el navegador antes de enviarse
+          // y viaja dentro de un túnel TLS → doble capa de cifrado
+          await uploadDicomEncrypted(file);
+          atimSynced = true;
+        } catch (atimErr) {
+          console.error("Error sincronizando con ATIM:", atimErr);
+          // No bloqueamos: la ecografía ya se guardó en JoeyCare
+        }
+      }
+
+      const atimMsg = syncToAtim
+        ? atimSynced
+          ? " | Sincronizado con ATIM ✅"
+          : " | ATIM no disponible (se sincronizará después) ⚠️"
+        : "";
+
+      alert(
+        `Ecografía subida correctamente para ${patient.nombre} ${patient.apellido}${atimMsg}`
+      );
       setFile(null);
       setPatient(null);
       setQuery("");
@@ -142,6 +188,7 @@ const CargarEcografiaPage = () => {
       alert(err.message || "Error al subir ecografía");
     } finally {
       setIsSubmitting(false);
+      setUploadStatus("");
     }
   };
 
@@ -238,6 +285,36 @@ const CargarEcografiaPage = () => {
             disabled={!patient}
           />
           <div className="cargar-hint">Tamaño recomendado &lt; 10 MB.</div>
+
+          {/* ── Toggle de sincronización ATIM ── */}
+          <div className="atim-sync-toggle" style={{ margin: "12px 0", display: "flex", alignItems: "center", gap: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={syncToAtim}
+                onChange={(e) => setSyncToAtim(e.target.checked)}
+              />
+              Sincronizar con ATIM (cifrado AES-256 doble capa)
+            </label>
+            <span
+              style={{
+                display: "inline-block",
+                width: 10,
+                height: 10,
+                borderRadius: "50%",
+                background: atimAvailable ? "#22c55e" : "#ef4444",
+              }}
+              title={atimAvailable ? "ATIM conectado" : "ATIM no disponible"}
+            />
+          </div>
+
+          {/* ── Indicador de progreso ── */}
+          {isSubmitting && uploadStatus && (
+            <div className="upload-progress" style={{ margin: "8px 0", padding: "8px 12px", borderRadius: 8, background: "#f0f9ff", color: "#1e40af", fontSize: 14 }}>
+              {uploadStatus === "joeycare" && "⏳ Subiendo a JoeyCare..."}
+              {uploadStatus === "atim" && "🔐 Cifrando y sincronizando con ATIM..."}
+            </div>
+          )}
 
           <button
             type="submit"
