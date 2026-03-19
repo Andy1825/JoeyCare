@@ -77,20 +77,37 @@ export async function uploadDicom(file) {
  * @returns {Promise<Object>} respuesta de ATIM
  */
 export async function uploadDicomEncrypted(file) {
-  const { blob, filename } = await encryptFileForATIM(file);
+  const doUpload = async (keyMode) => {
+    const { blob, filename } = await encryptFileForATIM(file, { keyMode });
+    const formData = new FormData();
+    formData.append("file", blob, filename);
 
-  const formData = new FormData();
-  formData.append("file", blob, filename);
+    return atimFetch("/upload/dicom/encrypted", {
+      method: "POST",
+      body: formData,
+    });
+  };
 
-  const res = await atimFetch("/upload/dicom/encrypted", {
-    method: "POST",
-    body: formData,
-  });
+  let res = await doUpload("compat");
 
   if (!res.ok) {
     const body = await res.text();
+    const lowerBody = body.toLowerCase();
+    const canRetryWithSha =
+      res.status === 400 &&
+      (lowerBody.includes("descifrar") || lowerBody.includes("clave") || lowerBody.includes("decrypt"));
+
+    if (canRetryWithSha) {
+      res = await doUpload("sha256");
+      if (res.ok) return res.json();
+
+      const retryBody = await res.text();
+      throw new Error(`Error al subir DICOM cifrado: ${res.status} – ${retryBody}`);
+    }
+
     throw new Error(`Error al subir DICOM cifrado: ${res.status} – ${body}`);
   }
+
   return res.json();
 }
 

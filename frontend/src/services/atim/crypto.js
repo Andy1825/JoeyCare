@@ -19,8 +19,22 @@ import config from "./config.js";
  * Convierte la clave de texto a un CryptoKey de AES-256-CBC.
  * @returns {Promise<CryptoKey>}
  */
-async function getAESKey() {
-  const keyBytes = new TextEncoder().encode(config.aesKey).slice(0, 32);
+async function getAESKey(mode = "compat") {
+  const passphraseBytes = new TextEncoder().encode(config.aesKey || "");
+  let keyBytes;
+
+  if (mode === "sha256") {
+    const digest = await crypto.subtle.digest("SHA-256", passphraseBytes);
+    keyBytes = new Uint8Array(digest);
+  } else if ([16, 24, 32].includes(passphraseBytes.byteLength)) {
+    keyBytes = passphraseBytes;
+  } else {
+    // Modo compat: truncar a 32 y rellenar con 0x00 si falta longitud.
+    // Este comportamiento es comun cuando se usa una passphrase textual.
+    keyBytes = new Uint8Array(32);
+    keyBytes.set(passphraseBytes.slice(0, 32));
+  }
+
   return crypto.subtle.importKey(
     "raw",
     keyBytes,
@@ -35,12 +49,13 @@ async function getAESKey() {
 /**
  * Cifra un archivo con AES-256-CBC.
  * @param {File|Blob} file  — archivo original
+ * @param {{ keyMode?: "compat" | "sha256" }} [options]
  * @returns {Promise<{ blob: Blob, filename: string }>}
  *   blob     → IV + ciphertext en un solo Blob
  *   filename → nombre original + ".enc"
  */
-export async function encryptFileForATIM(file) {
-  const key = await getAESKey();
+export async function encryptFileForATIM(file, options = {}) {
+  const key = await getAESKey(options.keyMode || "compat");
   const iv = crypto.getRandomValues(new Uint8Array(16));
 
   const plainBuffer = await file.arrayBuffer();
@@ -69,7 +84,7 @@ export async function encryptFileForATIM(file) {
  * @returns {Promise<ArrayBuffer>} datos en claro
  */
 export async function decryptBufferFromATIM(encryptedBuffer) {
-  const key = await getAESKey();
+  const key = await getAESKey("compat");
   const data = new Uint8Array(encryptedBuffer);
   const iv = data.slice(0, 16);
   const ciphertext = data.slice(16);

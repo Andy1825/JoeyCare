@@ -29,16 +29,35 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    const allowedExts = ["image/png", "image/jpeg", "application/dicom"];
-    if (allowedExts.includes(file.mimetype) || /\.dcm$/i.test(file.originalname)) {
+    const allowedMimeTypes = [
+      "image/png",
+      "image/jpeg",
+      "application/dicom",
+      "application/x-dicom",
+      "image/dicom",
+      "application/octet-stream",
+    ];
+    if (allowedMimeTypes.includes(file.mimetype) || /\.(dcm|dicom)$/i.test(file.originalname)) {
       cb(null, true);
     } else {
       cb(new Error("Solo se permiten archivos PNG, JPG o DICOM"), false);
     }
   },
 });
+
+const uploadEcografia = (req, res, next) => {
+  upload.single("imagen")(req, res, (err) => {
+    if (!err) return next();
+
+    if (err.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({ message: "El archivo supera el limite de 50 MB" });
+    }
+
+    return res.status(400).json({ message: err.message || "Error al procesar el archivo" });
+  });
+};
 
 // Obtener todas las ecografías
 router.get("/ecografias", async (req, res) => {
@@ -284,7 +303,7 @@ router.get("/dashboard/weekly-stats", async (req, res) => {
 });
 
 // Subir ecografía
-router.post("/ecografias/:neonatoId", upload.single("imagen"), async (req, res) => {
+router.post("/ecografias/:neonatoId", uploadEcografia, async (req, res) => {
   try {
     const { neonatoId } = req.params;
     const { uploader_medico_id, sede_id, fecha_hora } = req.body;

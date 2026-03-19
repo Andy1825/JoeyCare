@@ -7,11 +7,10 @@
  *  • Implementa timeout configurable
  *  • Reintentos automáticos ante errores de red
  *  • Rate-limiting local (máximo N requests concurrentes)
- *  • Logging para debugging
  */
 
 import config from "./config.js";
-import { getATIMToken } from "./auth.js";
+import { getATIMToken, loginATIM } from "./auth.js";
 
 // ─── Rate limiter sencillo ───
 
@@ -44,7 +43,7 @@ function dequeue() {
  * Realiza un request autenticado contra ATIM.
  *
  * @param {string} endpoint  — ruta relativa (ej. "/studies")
- * @param {RequestInit} options — opciones de fetch (method, body, headers extra, etc.)
+ * @param {RequestInit} options — opciones de fetch
  * @param {{ retries?: number, timeout?: number }} extra
  * @returns {Promise<Response>}
  */
@@ -52,14 +51,20 @@ export async function atimFetch(endpoint, options = {}, extra = {}) {
   const retries = extra.retries ?? config.maxRetries;
   const timeout = extra.timeout ?? config.requestTimeoutMs;
 
-  // Esperar turno del rate-limiter
   await enqueue();
 
   let lastError;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const token = await getATIMToken();
+      let token = getATIMToken();
+
+      // Si no hay token, intentar obtener uno
+      if (!token) {
+        const result = await loginATIM();
+        if (!result.success) throw new Error("No se pudo autenticar con ATIM");
+        token = result.token;
+      }
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeout);
@@ -74,7 +79,7 @@ export async function atimFetch(endpoint, options = {}, extra = {}) {
         mergedHeaders["Content-Type"] = "application/json";
       }
 
-      const response = await fetch(`${config.baseUrl}${endpoint}`, {
+      const response = await fetch(`${config.baseURL}${endpoint}`, {
         ...options,
         headers: mergedHeaders,
         signal: controller.signal,
@@ -85,6 +90,8 @@ export async function atimFetch(endpoint, options = {}, extra = {}) {
       // 401 → forzar relogin y reintentar una vez
       if (response.status === 401 && attempt < retries) {
         sessionStorage.removeItem("atim_access_token");
+        const retry = await loginATIM();
+        if (!retry.success) throw new Error("Token ATIM expirado");
         continue;
       }
 
@@ -92,7 +99,6 @@ export async function atimFetch(endpoint, options = {}, extra = {}) {
       return response;
     } catch (err) {
       lastError = err;
-      // Si es abort por timeout o error de red, reintentar
       if (attempt < retries) {
         const backoff = Math.min(1000 * 2 ** attempt, 5000);
         console.warn(`[ATIM] Retry ${attempt + 1}/${retries} en ${backoff}ms — ${err.message}`);

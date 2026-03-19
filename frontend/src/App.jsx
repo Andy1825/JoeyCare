@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { logoutATIM } from "./services/atim";
+import { logoutATIM, loginATIM } from "./services/atim";
 import LoginPage from "./features/auth/LoginPage";
 import RegisterPage from "./features/auth/RegisterPage";
 import AdminPage from "./features/auth/AdminPage";
@@ -34,8 +34,6 @@ export default function App() {
         const userData = JSON.parse(storedUser);
         console.log("Parsed user data:", userData);
 
-        // Validar que el usuario tenga la estructura correcta de 'medicos'
-        // (rol, especialidad, sede, especialidad_descripcion, sede_institucion, foto_perfil, etc. son campos nuevos)
         if (userData.rol && userData.especialidad && userData.sede && userData.especialidad_descripcion !== undefined && userData.foto_perfil !== undefined) {
           setUser(userData);
           setIsLoggedIn(true);
@@ -63,6 +61,12 @@ export default function App() {
       setUser(userData);
       setIsLoggedIn(true);
       sessionStorage.setItem("user", JSON.stringify(userData));
+
+      // Auth contra ATIM (no bloquea el login si falla)
+      loginATIM().then((r) => {
+        if (r.success) console.log("✅ ATIM autenticado");
+        else console.warn("⚠️ ATIM no disponible:", r.error);
+      });
     } catch (error) {
       alert(error.message || "Error en el inicio de sesión");
     }
@@ -72,11 +76,10 @@ export default function App() {
     setUser(null);
     setIsLoggedIn(false);
     sessionStorage.removeItem("user");
-    logoutATIM(); // Limpiar sesión ATIM también
+    logoutATIM();
     navigate("/");
   }
 
-  // Si no está logueado
   if (!isLoggedIn) {
     return (
       <Routes>
@@ -86,12 +89,10 @@ export default function App() {
     );
   }
 
-  // Si el usuario es admin (rol_id === 1)
   if (user?.rol_id === 1) {
     return <AdminPage onLogout={handleLogout} />;
   }
 
-  // Usuarios normales (médicos)
   return (
     <Routes>
       <Route path="/comparar-ecografias" element={

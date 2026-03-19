@@ -1,7 +1,7 @@
 // src/features/viewer/CargarEcografiaPage.jsx
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { uploadDicomEncrypted, pingATIM, isATIMAuthenticated, loginToATIM } from "../../services/atim";
+import { uploadDicomEncrypted, pingATIM, isATIMAuthenticated, loginATIM } from "../../services/atim";
 import "./CargarEcografia.css";
 
 const CargarEcografiaPage = () => {
@@ -21,7 +21,7 @@ const CargarEcografiaPage = () => {
   const listRef = useRef(null);
 
   // Tipos permitidos
-  const allowedTypes = [".png", ".jpg", ".jpeg", ".dcm"];
+  const allowedTypes = [".png", ".jpg", ".jpeg", ".dcm", ".dicom"];
 
   // Cargar user del sessionStorage
   useEffect(() => {
@@ -43,7 +43,7 @@ const CargarEcografiaPage = () => {
         const isUp = await pingATIM();
         setAtimAvailable(isUp);
         if (isUp && !isATIMAuthenticated()) {
-          await loginToATIM();
+          await loginATIM();
         }
       } catch (err) {
         console.warn("ATIM no disponible:", err.message);
@@ -158,7 +158,15 @@ const CargarEcografiaPage = () => {
 
       // ── 2. Sincronizar a ATIM con cifrado AES-256 doble capa ──
       let atimSynced = false;
-      if (syncToAtim && atimAvailable) {
+      let atimSyncError = "";
+      let atimIsUpNow = atimAvailable;
+
+      if (syncToAtim) {
+        atimIsUpNow = await pingATIM();
+        setAtimAvailable(atimIsUpNow);
+      }
+
+      if (syncToAtim && atimIsUpNow) {
         try {
           setUploadStatus("atim");
           // El archivo se cifra con AES-256-CBC en el navegador antes de enviarse
@@ -167,6 +175,7 @@ const CargarEcografiaPage = () => {
           atimSynced = true;
         } catch (atimErr) {
           console.error("Error sincronizando con ATIM:", atimErr);
+          atimSyncError = atimErr?.message || "Error desconocido";
           // No bloqueamos: la ecografía ya se guardó en JoeyCare
         }
       }
@@ -174,7 +183,9 @@ const CargarEcografiaPage = () => {
       const atimMsg = syncToAtim
         ? atimSynced
           ? " | Sincronizado con ATIM ✅"
-          : " | ATIM no disponible (se sincronizará después) ⚠️"
+          : atimIsUpNow
+            ? ` | Error al sincronizar con ATIM: ${atimSyncError} ⚠️`
+            : " | ATIM no disponible (se sincronizará después) ⚠️"
         : "";
 
       alert(
@@ -276,11 +287,11 @@ const CargarEcografiaPage = () => {
         </div>
 
         <form onSubmit={handleSubmit}>
-          <label className="cargar-label">Archivo (.png, .jpg, .jpeg, .dcm)</label>
+          <label className="cargar-label">Archivo (.png, .jpg, .jpeg, .dcm, .dicom)</label>
           <input
             className="cargar-input"
             type="file"
-            accept=".png,.jpg,.jpeg,.dcm"
+            accept=".png,.jpg,.jpeg,.dcm,.dicom"
             onChange={handleChangeFile}
             disabled={!patient}
           />

@@ -7,7 +7,7 @@
 
 const config = {
   /** URL base de la API de ATIM */
-  baseUrl: import.meta.env.VITE_ATIM_BASE_URL || "http://localhost:8000/api/v1",
+  baseURL: import.meta.env.VITE_ATIM_BASE_URL || "http://localhost:8000/api/v1",
 
   /** Credenciales OAuth2 / JWT de JoeyCare contra ATIM */
   clientId: import.meta.env.VITE_ATIM_CLIENT_ID || "joeycare-frontend",
